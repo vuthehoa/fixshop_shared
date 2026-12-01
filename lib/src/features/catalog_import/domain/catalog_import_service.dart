@@ -24,6 +24,7 @@ import '../../service_category/domain/entities/service_category_entity.dart';
 import '../../service_category/domain/repositories/service_category_repository.dart';
 import '../../service_category/domain/value_objects/service_category_filter.dart';
 import 'canonical_model_catalog.dart';
+import 'catalog_import_diff.dart';
 import 'catalog_import_types.dart';
 import 'service_category_defs.dart';
 import 'service_import_row.dart';
@@ -244,10 +245,79 @@ class CatalogImportService {
     }
   }
 
+  /// READ-ONLY preview of what [importServices] would do. Nothing is written.
+  /// Rows whose category is not live yet (the import would create it) diff as
+  /// "new service". [sourceAsOf] is the file's as-of date; when it is null, every
+  /// price change on an existing service is treated as possibly stale.
+  Future<Either<Failure, CatalogImportDiff>> buildImportDiff({
+    required List<ServiceImportRow> rows,
+    required Map<String, String> categoryIdByCode,
+    required Map<String, String> modelIdByShorthand,
+    required DateTime? sourceAsOf,
+  }) async {
+    try {
+      final out = <ServiceImportDiff>[];
+      for (final row in rows) {
+        final categoryId = categoryIdByCode[row.categoryCode];
+        final modelId = modelIdByShorthand[row.modelShorthand];
+        RepairServiceEntity? live;
+        if (categoryId != null && modelId != null) {
+          final matches = _unwrap(await repairServiceRepository.getRepairServices(
+            RepairServiceFilter(categoryId: categoryId, parentId: modelId, pageSize: 5),
+          )).items;
+          live = matches.isEmpty ? null : matches.first;
+        }
+        out.add(diffServiceImport(row: row, live: live, sourceAsOf: sourceAsOf));
+      }
+      return Right(CatalogImportDiff(sourceAsOf: sourceAsOf, services: out));
+    } on _FailureSignal catch (e) {
+      return Left(e.failure);
+    }
+  }
+
+  /// Undo for one [importServices] run: puts back the backed-up state of every
+  /// service the run UPDATED (name, variants, enabled). Services the run CREATED
+  /// cannot be deleted (Rules forbid delete), so they are disabled instead and no
+  /// longer bookable. Writes go through the same repository, so
+  /// `catalog_eligibility` stays in sync.
+  Future<Either<Failure, int>> restoreServices({
+    required List<RepairServiceEntity> backup,
+    required List<String> createdServiceIds,
+    required String actorId,
+    UserRole? actorRole,
+  }) async {
+    final ctx = RepairServiceWriteContext(source: CatalogEligibilitySource.importer, actorId: actorId, actorRole: actorRole);
+    var restored = 0;
+    try {
+      for (final before in backup) {
+        final current = _unwrap(await repairServiceRepository.getRepairService(before.id));
+        _unwrap(await repairServiceRepository.updateRepairService(
+          current.copyWith(name: before.name, variants: before.variants, enabled: before.enabled, updatedAt: DateTime.now()),
+          context: ctx,
+        ));
+        restored++;
+      }
+      for (final id in createdServiceIds) {
+        final current = _unwrap(await repairServiceRepository.getRepairService(id));
+        _unwrap(await repairServiceRepository.updateRepairService(current.copyWith(enabled: false, updatedAt: DateTime.now()), context: ctx));
+        restored++;
+      }
+      return Right(restored);
+    } on _FailureSignal catch (e) {
+      return Left(e.failure);
+    }
+  }
+
   /// Creates or updates each production service row. Idempotent — matched
   /// by the (categoryId, modelId) business key (never auto-generated
   /// deterministic doc IDs, since the existing datasource already enforces
   /// that uniqueness; see Phase 3 spec section 27's documented fallback).
+  ///
+  /// Existing services: variants are MERGED (see [mergeImportedVariants]). Live
+  /// variants missing from the file are kept unless [removeVariantsNotInSource]
+  /// is explicitly true; the CMS never sets it. The state of every updated
+  /// service before the write is returned in [ServiceImportOutcome.backup], for
+  /// [restoreServices].
   Future<Either<Failure, ServiceImportOutcome>> importServices({
     required List<ServiceImportRow> rows,
     required Map<String, String> categoryIdByCode,
@@ -256,9 +326,12 @@ class CatalogImportService {
     required Map<String, String> modelNameByShorthand,
     required String createdBy,
     UserRole? actorRole,
+    bool removeVariantsNotInSource = false,
   }) async {
     var created = 0;
     var updated = 0;
+    final backup = <RepairServiceEntity>[];
+    final createdIds = <String>[];
     // Every service write syncs catalog_eligibility in the same batch
     // (source = 'import'); with a known actor role, price changes on rerun
     // are also audited in the same transaction.
@@ -315,7 +388,7 @@ class CatalogImportService {
 
         if (matches.isEmpty) {
           final now = DateTime.now();
-          _unwrap(await repairServiceRepository.createRepairService(
+          final createdEntity = _unwrap(await repairServiceRepository.createRepairService(
             RepairServiceEntity(
               id: '',
               categoryId: categoryId,
@@ -331,15 +404,18 @@ class CatalogImportService {
             ),
             context: writeContext,
           ));
+          createdIds.add(createdEntity.id);
           created++;
         } else {
-          // Rerun-safe: preserves createdAt/createdBy/enabled/order/status —
-          // only the name and variants (the price data itself) are refreshed.
+          // Rerun-safe: preserves createdAt/createdBy/enabled/order/status.
+          // Variants are MERGED, never replaced: a live variant absent from the
+          // file (e.g. a `_bh6` / `_bh12` warranty tier) is kept.
           final existing = matches.first;
+          backup.add(existing);
           _unwrap(await repairServiceRepository.updateRepairService(
             existing.copyWith(
                 name: serviceName,
-                variants: variants,
+                variants: mergeImportedVariants(existing.variants, row.variants, removeMissing: removeVariantsNotInSource),
                 updatedAt: DateTime.now()),
             context: writeContext,
           ));
@@ -354,6 +430,8 @@ class CatalogImportService {
           for (final e in bookableByModel.entries)
             if (e.value > kServiceItemsTechnicalMax) e.key: e.value,
         },
+        backup: backup,
+        createdServiceIds: createdIds,
       ));
     } on _FailureSignal catch (e) {
       return Left(e.failure);
@@ -473,10 +551,18 @@ class ServiceImportOutcome {
   /// ([kServiceItemsTechnicalMax]) after the import: modelId → count. The
   /// import still succeeds; the CMS shows this as a warning to the admin.
   final Map<String, int> modelsOverTechnicalMax;
+
+  /// State of every updated service BEFORE this run wrote it. Used by [CatalogImportService.restoreServices].
+  final List<RepairServiceEntity> backup;
+
+  /// Services this run created. On undo they are disabled, never deleted.
+  final List<String> createdServiceIds;
   const ServiceImportOutcome({
     required this.created,
     required this.updated,
     this.modelsOverTechnicalMax = const {},
+    this.backup = const [],
+    this.createdServiceIds = const [],
   });
 }
 

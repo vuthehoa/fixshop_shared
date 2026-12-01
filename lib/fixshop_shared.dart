@@ -78,6 +78,7 @@ export 'src/features/auth/domain/admin_bootstrap_policy.dart';
 export 'src/features/catalog_common/domain/enums/catalog_status.dart';
 export 'src/features/catalog_import/domain/canonical_model_catalog.dart';
 export 'src/features/catalog_import/domain/catalog_dataset_preflight.dart';
+export 'src/features/catalog_import/domain/catalog_import_diff.dart';
 export 'src/features/catalog_import/domain/catalog_import_service.dart';
 export 'src/features/catalog_import/domain/catalog_import_types.dart';
 export 'src/features/catalog_import/domain/service_category_defs.dart';

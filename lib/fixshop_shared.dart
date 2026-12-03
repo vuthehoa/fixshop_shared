@@ -282,8 +282,10 @@ export 'src/features/news/domain/entities/news_category.dart';
 export 'src/features/news/domain/services/news_text.dart';
 export 'src/features/news/domain/services/news_validator.dart';
 export 'src/features/news/data/models/news_models.dart';
+export 'src/features/news/data/repositories/news_repository.dart';
 
 // Recruitment — contract, domain, data (2026-12-03)
 export 'src/features/recruitment/domain/recruitment_contract.dart';
 export 'src/features/recruitment/domain/entities/technician_application.dart';
 export 'src/features/recruitment/data/models/recruitment_models.dart';
+export 'src/features/recruitment/data/repositories/recruitment_repository.dart';

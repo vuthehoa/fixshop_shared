@@ -40,4 +40,11 @@ abstract final class FirestoreConstants {
   static const String manufacturers = 'manufacturers';
   static const String products = 'products';
   static const String serviceCategories = 'service_categories';
+
+  // ── News + technician recruitment (contract/news_recruitment_v1.json) ─────
+  static const String newsCategories = 'news_categories';
+  static const String newsArticles = 'news_articles';
+  static const String newsSlugs = 'news_slugs';
+  static const String technicianApplications = 'technician_applications';
+  static const String technicianApplicationKeys = 'technician_application_keys';
 }

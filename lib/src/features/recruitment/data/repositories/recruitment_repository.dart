@@ -45,6 +45,7 @@ class RecruitmentRepository {
   CollectionReference<Map<String, dynamic>> _events(String id) =>
       _apps.doc(id).collection(RecruitmentContract.eventsSubcollection);
 
+  /// Filter + order only; the caller applies the cursor, then `limit`.
   Query<Map<String, dynamic>> buildListQuery(ApplicationFilter filter) {
     final f = filter.effective;
     Query<Map<String, dynamic>> q = _apps;
@@ -52,14 +53,14 @@ class RecruitmentRepository {
     if (f.applicantType != null) q = q.where('applicantType', isEqualTo: f.applicantType);
     if (f.area != null) q = q.where('area', isEqualTo: f.area);
     if (f.level != null) q = q.where('levelsClaimed', arrayContains: f.level);
-    return q.orderBy('createdAt', descending: true).limit(f.pageSize);
+    return q.orderBy('createdAt', descending: true);
   }
 
   Future<Either<Failure, PaginatedResult<TechnicianApplication>>> list(ApplicationFilter f, {DocumentSnapshot? startAfter}) =>
       _guard(() async {
         var q = buildListQuery(f);
         if (startAfter != null) q = q.startAfterDocument(startAfter);
-        final s = await q.get();
+        final s = await q.limit(f.effective.pageSize).get();
         return PaginatedResult(
           items: s.docs.map(TechnicianApplicationMapper.fromSnapshot).toList(growable: false),
           lastDocument: s.docs.isEmpty ? null : s.docs.last,

@@ -81,23 +81,24 @@ class NewsRepository {
   String newArticleId() => _articles.doc().id;
 
   // ── Articles ─────────────────────────────────────────────────────────────
+  /// Filter + order only; the caller applies the cursor, then `limit`.
   Query<Map<String, dynamic>> buildListQuery(NewsArticleFilter f) {
     final prefix = NewsText.searchKey(f.titlePrefix ?? '');
     if (prefix.isNotEmpty) {
-      return _articles.orderBy('titleSearch').startAt([prefix]).endAt(['$prefix']).limit(f.pageSize);
+      return _articles.orderBy('titleSearch').startAt([prefix]).endAt(['$prefix\uf8ff']);
     }
     Query<Map<String, dynamic>> q = _articles;
     if (f.lang != null) q = q.where('lang', isEqualTo: f.lang);
     if (f.status != null) q = q.where('status', isEqualTo: f.status!.name);
     if (f.categoryId != null) q = q.where('categoryId', isEqualTo: f.categoryId);
-    return q.orderBy('updatedAt', descending: true).limit(f.pageSize);
+    return q.orderBy('updatedAt', descending: true);
   }
 
   Future<Either<Failure, PaginatedResult<NewsArticle>>> listArticles(NewsArticleFilter f, {DocumentSnapshot? startAfter}) =>
       _guard(() async {
         var q = buildListQuery(f);
         if (startAfter != null) q = q.startAfterDocument(startAfter);
-        final s = await q.get();
+        final s = await q.limit(f.pageSize).get();
         return PaginatedResult(
           items: s.docs.map(NewsArticleMapper.fromSnapshot).toList(growable: false),
           lastDocument: s.docs.isEmpty ? null : s.docs.last,

@@ -40,7 +40,7 @@ abstract final class NewsText {
   }
 
   /// Stored as `titleSearch` for CMS prefix search (`orderBy titleSearch,
-  /// startAt q, endAt q + ''`).
+  /// startAt q, endAt q + '\uf8ff'`).
   static String searchKey(String title) => fold(title).replaceAll(RegExp(r'\s+'), ' ').trim();
 
   static int wordCount(String s) => s.trim().isEmpty ? 0 : s.trim().split(RegExp(r'\s+')).length;

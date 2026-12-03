@@ -233,7 +233,16 @@ void main() {
       final i = NewsValidator.validateArticle(_article(status: NewsStatus.published, body: const [], summary: ''));
       expect(_codes(i), containsAll([NewsIssueCode.publishAtRequired, NewsIssueCode.required]));
       expect(i.map((e) => e.field), containsAll(['publishAt', 'summary', 'body']));
-      expect(NewsValidator.validateArticle(_article(status: NewsStatus.published, publishAt: DateTime(2026, 12, 4))), isEmpty);
+      final now = DateTime(2026, 12, 5);
+      expect(NewsValidator.validateArticle(_article(status: NewsStatus.published, publishAt: DateTime(2026, 12, 4)), now: now), isEmpty);
+    });
+
+    test('publishing with a future publishAt is rejected (Rules R-1: no scheduling in phase 1)', () {
+      final now = DateTime(2026, 12, 3, 12);
+      final i = NewsValidator.validateArticle(_article(status: NewsStatus.published, publishAt: DateTime(2026, 12, 4)), now: now);
+      expect(i, contains(const NewsIssue('publishAt', NewsIssueCode.publishAtInFuture)));
+      // a draft may carry a future date (planning), it just cannot be published yet
+      expect(NewsValidator.validateArticle(_article(publishAt: DateTime(2026, 12, 4)), now: now), isEmpty);
     });
 
     test('images: alt required, path must be under content/news/{articleId}/', () {

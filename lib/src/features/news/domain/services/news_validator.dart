@@ -41,6 +41,11 @@ enum NewsIssueCode {
   unknownBlock,
   emptyBlock,
   publishAtRequired,
+
+  /// Rules (R-1) accept `published` only with `publishAt <= request.time`:
+  /// scheduling is not supported in phase 1 (no Cloud Functions; a list query
+  /// cannot be proven to exclude future posts). Publish now or keep as draft.
+  publishAtInFuture,
   priorityOutOfRange,
   placementWindowInvalid,
   canonicalInvalid,
@@ -51,7 +56,9 @@ enum NewsIssueCode {
 /// editorial rules Rules cannot express (block structure, alt text, links).
 /// Run before every save; Rules remain the server-side guarantee.
 abstract final class NewsValidator {
-  static List<NewsIssue> validateArticle(NewsArticle a, {String? articleId}) {
+  /// [now] defaults to the device clock; a small tolerance absorbs clock skew
+  /// against the server's `request.time`.
+  static List<NewsIssue> validateArticle(NewsArticle a, {String? articleId, DateTime? now}) {
     final out = <NewsIssue>[];
     void req(String field, String v) {
       if (v.trim().isEmpty) out.add(NewsIssue(field, NewsIssueCode.required));
@@ -94,6 +101,10 @@ abstract final class NewsValidator {
     // Publishing requires a date and the fields every public page needs.
     if (a.status == NewsStatus.published) {
       if (a.publishAt == null) out.add(const NewsIssue('publishAt', NewsIssueCode.publishAtRequired));
+      final clock = (now ?? DateTime.now()).subtract(const Duration(minutes: 2));
+      if (a.publishAt != null && a.publishAt!.isAfter(clock)) {
+        out.add(const NewsIssue('publishAt', NewsIssueCode.publishAtInFuture));
+      }
       req('summary', a.summary);
       if (a.body.isEmpty) out.add(const NewsIssue('body', NewsIssueCode.required));
     }

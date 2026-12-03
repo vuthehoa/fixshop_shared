@@ -1,0 +1,64 @@
+{
+  "$comment": "FixShop News + Technician Recruitment data contract v1. SINGLE SOURCE for enums/limits shared by fixshop_shared (Dart), fixshop_web (zod) and firestore.rules. Changing a value here is a contract change: update all three and their tests. Architecture: fixshop_mobile_app/docs/NEWS_RECRUITMENT_ARCHITECTURE.md. This repo is public: no personal data, secrets or URLs of private resources here.",
+  "version": 1,
+  "collections": {
+    "newsCategories": "news_categories",
+    "newsArticles": "news_articles",
+    "newsSlugs": "news_slugs",
+    "technicianApplications": "technician_applications",
+    "technicianApplicationKeys": "technician_application_keys",
+    "technicianApplicationEvents": "events"
+  },
+  "storage": { "newsImagePrefix": "content/news", "imageFileNamePattern": "^[0-9]+[.](jpg|png|webp)$", "maxImageBytes": 5242880, "imageContentTypes": ["image/jpeg", "image/png", "image/webp"] },
+  "news": {
+    "langs": ["vi", "en"],
+    "statuses": ["draft", "published", "hidden"],
+    "kinds": ["article", "recruitment"],
+    "slugPattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+    "reservedSlugs": ["danh-muc", "tuyen-dung", "trang", "tim-kiem", "rss", "feed"],
+    "categoryCodePattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+    "limits": {
+      "slug": 96, "title": 140, "summary": 300, "metaTitle": 70, "metaDescription": 170, "authorName": 80,
+      "tags": 10, "tag": 40, "categoryCode": 60, "categoryName": 80, "categoryDescription": 300,
+      "imageAlt": 160, "imageCaption": 200, "blocks": 400, "blockText": 5000, "spans": 200, "listItems": 100,
+      "tableRows": 60, "tableCols": 8, "tableCell": 500, "url": 2048, "priorityMin": 0, "priorityMax": 100,
+      "bodyBytes": 600000
+    },
+    "blockTypes": ["h2", "h3", "p", "ul", "ol", "quote", "img", "table", "video", "levels", "cta"],
+    "ctaKinds": ["apply", "hotline", "booking"],
+    "videoProviders": ["youtube"],
+    "youtubeIdPattern": "^[A-Za-z0-9_-]{11}$",
+    "linkSchemes": ["https:", "http:", "tel:", "mailto:"],
+    "internalLinkPattern": "^/(?!/)[^\\s]*$"
+  },
+  "recruitment": {
+    "applicantTypes": ["individual", "shop", "center"],
+    "levels": ["LV1", "LV2", "LV3"],
+    "verificationStates": ["unassessed", "pending", "verified", "not_verified"],
+    "statuses": ["NEW", "CONTACTING", "VERIFYING", "APPROVED", "REJECTED", "INACTIVE"],
+    "transitions": {
+      "NEW": ["CONTACTING", "REJECTED"],
+      "CONTACTING": ["VERIFYING", "REJECTED", "NEW"],
+      "VERIFYING": ["APPROVED", "REJECTED", "CONTACTING"],
+      "APPROVED": ["INACTIVE"],
+      "REJECTED": ["CONTACTING"],
+      "INACTIVE": ["CONTACTING"]
+    },
+    "eventTypes": ["status", "level", "assign", "note"],
+    "provinces": ["hcm"],
+    "$areasComment": "Phase 1 = former Ho Chi Minh City units (pre-2025-07-01 districts + Thu Duc City). Districts were abolished on 2025-07-01 and HCMC merged with Binh Duong and Ba Ria - Vung Tau; whether those are in scope is an OWNER DECISION (docs/NEWS_RECRUITMENT_ARCHITECTURE.md section 10).",
+    "areas": ["thu-duc", "q1", "q3", "q4", "q5", "q6", "q7", "q8", "q10", "q11", "q12", "binh-tan", "binh-thanh", "go-vap", "phu-nhuan", "tan-binh", "tan-phu", "binh-chanh", "can-gio", "cu-chi", "hoc-mon", "nha-be"],
+    "specialties": ["screen", "battery", "glass", "camera", "speaker-mic", "charging-port", "socket-cable", "component-repair", "mainboard", "power-short", "ic", "diagnosis", "other"],
+    "brands": ["apple", "samsung", "xiaomi", "oppo", "realme", "oneplus", "huawei", "vivo", "nokia", "motorola", "other"],
+    "families": {
+      "apple": ["iphone", "ipad", "airpods"],
+      "samsung": ["galaxy-s", "galaxy-z", "galaxy-a", "galaxy-note"],
+      "xiaomi": ["xiaomi", "redmi", "poco"]
+    },
+    "phonePattern": "^0(3|5|7|8|9)[0-9]{8}$",
+    "limits": {
+      "fullName": 80, "email": 120, "areaNote": 200, "modelsNote": 300, "capabilityNote": 1500, "equipmentNote": 500,
+      "evidenceLinks": 3, "url": 500, "experienceYearsMax": 50, "staffNote": 2000, "consentVersion": 20
+    }
+  }
+}

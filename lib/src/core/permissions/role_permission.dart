@@ -30,6 +30,10 @@ abstract final class RolePermissions {
     Permission.sendNotifications,
     Permission.manageSupportRequests,
     Permission.viewSystemHealth,
+    // News + recruitment (admin has these via Permission.values). deleteNewsDraft stays admin-only.
+    Permission.manageNews,
+    Permission.publishNews,
+    Permission.manageRecruitment,
   };
 
   static const Set<Permission> _receptionPermissions = {

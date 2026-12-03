@@ -273,3 +273,19 @@ export 'src/features/repair_service/data/models/catalog_model_offers_model.dart'
 export 'src/features/service_category/data/models/service_category_model.dart';
 export 'src/features/product/data/models/shop_product_model.dart';
 export 'src/features/device_warranty/domain/device_warranty_activation.dart';
+
+// News — contract, domain, data (2026-12-03)
+export 'src/features/news/domain/news_contract.dart';
+export 'src/features/news/domain/entities/content_block.dart';
+export 'src/features/news/domain/entities/news_article.dart';
+export 'src/features/news/domain/entities/news_category.dart';
+export 'src/features/news/domain/services/news_text.dart';
+export 'src/features/news/domain/services/news_validator.dart';
+export 'src/features/news/data/models/news_models.dart';
+export 'src/features/news/data/repositories/news_repository.dart';
+
+// Recruitment — contract, domain, data (2026-12-03)
+export 'src/features/recruitment/domain/recruitment_contract.dart';
+export 'src/features/recruitment/domain/entities/technician_application.dart';
+export 'src/features/recruitment/data/models/recruitment_models.dart';
+export 'src/features/recruitment/data/repositories/recruitment_repository.dart';

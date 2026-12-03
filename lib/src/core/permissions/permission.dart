@@ -36,4 +36,14 @@ enum Permission {
   manageSupportRequests,
   /// system_health/latest (rules: admin/manager read).
   viewSystemHealth,
+
+  // 2026-12-03 — News platform + technician recruitment (rules: R-1, admin/manager).
+  /// Create/edit/hide news articles and categories, upload news images.
+  manageNews,
+  /// Publish / schedule / feature articles (placement on the homepage).
+  publishNews,
+  /// Hard-delete a DRAFT article (admin only — published content is hidden, never deleted).
+  deleteNewsDraft,
+  /// Read technician applications (personal data) and change status / verified levels / assignee.
+  manageRecruitment,
 }

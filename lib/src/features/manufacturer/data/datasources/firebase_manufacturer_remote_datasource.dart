@@ -4,6 +4,7 @@ import '../../../../core/constants/firestore_constants.dart';
 import '../../../../core/error/exceptions.dart';
 import '../../../../core/utils/paginated_result.dart';
 import '../../../catalog_common/domain/enums/catalog_status.dart';
+import '../../../catalog_public/data/catalog_public_sync.dart';
 import '../../domain/value_objects/manufacturer_filter.dart';
 import '../models/manufacturer_model.dart';
 import 'manufacturer_remote_datasource.dart';
@@ -12,8 +13,16 @@ class FirebaseManufacturerRemoteDataSource
     implements ManufacturerRemoteDataSource {
   final FirebaseFirestore _firestore;
 
-  FirebaseManufacturerRemoteDataSource({required FirebaseFirestore firestore})
-      : _firestore = firestore;
+  /// `catalog_public/model_index` entry, refreshed AFTER each committed write
+  /// (never fails the write) — see catalog_public_sync.dart.
+  final CatalogPublicSync _catalogPublic;
+
+  FirebaseManufacturerRemoteDataSource({
+    required FirebaseFirestore firestore,
+    CatalogPublicSync? catalogPublic,
+  })  : _firestore = firestore,
+        _catalogPublic =
+            catalogPublic ?? CatalogPublicSync(firestore: firestore);
 
   CollectionReference<Map<String, dynamic>> get _collection =>
       _firestore.collection(FirestoreConstants.manufacturers);
@@ -97,6 +106,7 @@ class FirebaseManufacturerRemoteDataSource
     );
 
     await ref.set(created.toFirestore());
+    await _publish(created);
     return created;
   }
 
@@ -111,7 +121,9 @@ class FirebaseManufacturerRemoteDataSource
         'Không tìm thấy bản ghi sau khi cập nhật: ${entity.id}',
       );
     }
-    return ManufacturerModel.fromFirestore(doc);
+    final updated = ManufacturerModel.fromFirestore(doc);
+    await _publish(updated);
+    return updated;
   }
 
   @override
@@ -121,6 +133,8 @@ class FirebaseManufacturerRemoteDataSource
       'status': CatalogStatus.archived.name,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    await CatalogPublicSync.safely(() => _catalogPublic.removeManufacturer(id),
+        what: 'model_index removeManufacturer $id');
   }
 
   @override
@@ -129,6 +143,10 @@ class FirebaseManufacturerRemoteDataSource
       'status': CatalogStatus.active.name,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    final restored = await _collection.doc(id).get();
+    if (restored.exists) {
+      await _publish(ManufacturerModel.fromFirestore(restored));
+    }
   }
 
   /// Client-side uniqueness guard, executed immediately before the write.
@@ -167,4 +185,11 @@ class FirebaseManufacturerRemoteDataSource
     }
     return ref;
   }
+
+  /// Upserts (active) or removes (archived) this record's `model_index` entry.
+  Future<void> _publish(ManufacturerModel m) => CatalogPublicSync.safely(
+        () => _catalogPublic.upsertManufacturer(
+            id: m.id, code: m.code, name: m.name, status: m.status),
+        what: 'model_index ${m.id}',
+      );
 }

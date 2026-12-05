@@ -4,6 +4,7 @@ import '../../../../core/constants/firestore_constants.dart';
 import '../../../../core/error/exceptions.dart';
 import '../../../../core/utils/paginated_result.dart';
 import '../../../catalog_common/domain/enums/catalog_status.dart';
+import '../../../catalog_public/data/catalog_public_sync.dart';
 import '../../domain/value_objects/model_filter.dart';
 import '../models/model_model.dart';
 import 'model_remote_datasource.dart';
@@ -11,8 +12,16 @@ import 'model_remote_datasource.dart';
 class FirebaseModelRemoteDataSource implements ModelRemoteDataSource {
   final FirebaseFirestore _firestore;
 
-  FirebaseModelRemoteDataSource({required FirebaseFirestore firestore})
-      : _firestore = firestore;
+  /// `catalog_public/model_index` entry, refreshed AFTER each committed write
+  /// (never fails the write) — see catalog_public_sync.dart.
+  final CatalogPublicSync _catalogPublic;
+
+  FirebaseModelRemoteDataSource({
+    required FirebaseFirestore firestore,
+    CatalogPublicSync? catalogPublic,
+  })  : _firestore = firestore,
+        _catalogPublic =
+            catalogPublic ?? CatalogPublicSync(firestore: firestore);
 
   CollectionReference<Map<String, dynamic>> get _collection =>
       _firestore.collection(FirestoreConstants.models);
@@ -104,6 +113,7 @@ class FirebaseModelRemoteDataSource implements ModelRemoteDataSource {
     );
 
     await ref.set(created.toFirestore());
+    await _publish(created);
     return created;
   }
 
@@ -112,6 +122,8 @@ class FirebaseModelRemoteDataSource implements ModelRemoteDataSource {
     await _ensureUniqueCode(entity.code,
         exceptId: entity.id, productFamilyId: entity.productFamilyId);
 
+    final before = await _collection.doc(entity.id).get();
+    final previousFamilyId = before.data()?['productFamilyId'] as String?;
     await _collection.doc(entity.id).update(entity.toUpdateMap());
     final doc = await _collection.doc(entity.id).get();
     if (!doc.exists) {
@@ -119,7 +131,25 @@ class FirebaseModelRemoteDataSource implements ModelRemoteDataSource {
         'Không tìm thấy bản ghi sau khi cập nhật: ${entity.id}',
       );
     }
-    return ModelModel.fromFirestore(doc);
+    final updated = ModelModel.fromFirestore(doc);
+    await _publish(updated);
+    if (previousFamilyId != null &&
+        previousFamilyId != updated.productFamilyId) {
+      // The model moved to another line: `familyIds` of every service type it
+      // offers changes too.
+      await CatalogPublicSync.safely(() async {
+        final services = await _firestore
+            .collection(FirestoreConstants.repairServices)
+            .where('modelId', isEqualTo: updated.id)
+            .get();
+        await _catalogPublic.syncCategories({
+          for (final d in services.docs)
+            if (d.data()['categoryId'] is String)
+              d.data()['categoryId'] as String,
+        });
+      }, what: 'category_summary after model ${updated.id} moved');
+    }
+    return updated;
   }
 
   @override
@@ -129,6 +159,8 @@ class FirebaseModelRemoteDataSource implements ModelRemoteDataSource {
       'status': CatalogStatus.archived.name,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    await CatalogPublicSync.safely(() => _catalogPublic.removeModel(id),
+        what: 'model_index removeModel $id');
   }
 
   @override
@@ -137,6 +169,10 @@ class FirebaseModelRemoteDataSource implements ModelRemoteDataSource {
       'status': CatalogStatus.active.name,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    final restored = await _collection.doc(id).get();
+    if (restored.exists) {
+      await _publish(ModelModel.fromFirestore(restored));
+    }
   }
 
   /// Client-side uniqueness guard, executed immediately before the write.
@@ -191,4 +227,15 @@ class FirebaseModelRemoteDataSource implements ModelRemoteDataSource {
     }
     return ref;
   }
+
+  /// Upserts (active) or removes (archived) this record's `model_index` entry.
+  Future<void> _publish(ModelModel m) => CatalogPublicSync.safely(
+        () => _catalogPublic.upsertModel(
+            id: m.id,
+            code: m.code,
+            name: m.name,
+            familyId: m.productFamilyId,
+            status: m.status),
+        what: 'model_index ${m.id}',
+      );
 }

@@ -132,6 +132,8 @@ export 'src/features/manufacturer/domain/usecases/get_manufacturers_usecase.dart
 export 'src/features/manufacturer/domain/usecases/restore_manufacturer_usecase.dart';
 export 'src/features/manufacturer/domain/usecases/update_manufacturer_usecase.dart';
 export 'src/features/manufacturer/domain/value_objects/manufacturer_filter.dart';
+export 'src/features/catalog_public/data/catalog_public_sync.dart';
+export 'src/features/catalog_public/domain/catalog_public.dart';
 export 'src/features/model/data/datasources/firebase_model_remote_datasource.dart';
 export 'src/features/model/data/datasources/model_remote_datasource.dart';
 export 'src/features/model/data/repositories/model_repository_impl.dart';

@@ -6,6 +6,7 @@ import '../../../../core/utils/paginated_result.dart';
 import '../../../activity_log/data/models/activity_log_model.dart';
 import '../../../activity_log/domain/entities/activity_log_entity.dart';
 import '../../../catalog_common/domain/enums/catalog_status.dart';
+import '../../../catalog_public/data/catalog_public_sync.dart';
 import '../../domain/services/catalog_eligibility.dart';
 import '../../domain/value_objects/repair_service_filter.dart';
 import '../../domain/value_objects/repair_service_write_context.dart';
@@ -19,8 +20,16 @@ class FirebaseRepairServiceRemoteDataSource
     implements RepairServiceRemoteDataSource {
   final FirebaseFirestore _firestore;
 
-  FirebaseRepairServiceRemoteDataSource({required FirebaseFirestore firestore})
-      : _firestore = firestore;
+  /// Display cache `catalog_public/category_summary`, refreshed AFTER each
+  /// committed write (never fails the write) — see catalog_public_sync.dart.
+  final CatalogPublicSync _catalogPublic;
+
+  FirebaseRepairServiceRemoteDataSource({
+    required FirebaseFirestore firestore,
+    CatalogPublicSync? catalogPublic,
+  })  : _firestore = firestore,
+        _catalogPublic =
+            catalogPublic ?? CatalogPublicSync(firestore: firestore);
 
   CollectionReference<Map<String, dynamic>> get _collection =>
       _firestore.collection(FirestoreConstants.repairServices);
@@ -150,6 +159,7 @@ class FirebaseRepairServiceRemoteDataSource
           source: context.source);
     });
     _report(context, synced);
+    await _syncCategories(context, {created.categoryId});
     return created;
   }
 
@@ -166,6 +176,7 @@ class FirebaseRepairServiceRemoteDataSource
     );
 
     final ref = _collection.doc(entity.id);
+    String? previousCategoryId;
     // Transaction (not a blind batch): eligibility depends on the CURRENT
     // `status` (an update never changes it) and the price audit needs the
     // previous variants — both must be read atomically with the write.
@@ -175,6 +186,7 @@ class FirebaseRepairServiceRemoteDataSource
         throw NotFoundException('Không tìm thấy bản ghi: ${entity.id}');
       }
       final before = RepairServiceModel.fromFirestore(snapshot);
+      previousCategoryId = before.categoryId;
       final offers = computeEligibilityOffers(
         status: before.status,
         enabled: entity.enabled,
@@ -218,6 +230,7 @@ class FirebaseRepairServiceRemoteDataSource
       return results;
     });
     _report(context, synced);
+    await _syncCategories(context, {entity.categoryId, previousCategoryId});
 
     final doc = await ref.get();
     if (!doc.exists) {
@@ -251,12 +264,14 @@ class FirebaseRepairServiceRemoteDataSource
     RepairServiceWriteContext context,
   ) async {
     final ref = _collection.doc(id);
+    String? categoryId;
     final synced = await _firestore.runTransaction((tx) async {
       final snapshot = await tx.get(ref);
       if (!snapshot.exists) {
         throw NotFoundException('Không tìm thấy bản ghi: $id');
       }
       final data = Map<String, dynamic>.of(snapshot.data()!);
+      categoryId = data['categoryId'] as String?;
       data['status'] = status.name;
       final modelId = data['modelId'] as String? ?? '';
       final offers = computeEligibilityOffersFromDocument(data);
@@ -281,6 +296,25 @@ class FirebaseRepairServiceRemoteDataSource
           source: context.source);
     });
     _report(context, synced);
+    await _syncCategories(context, {categoryId});
+  }
+
+  /// `catalog_public/category_summary` refresh of the categories a committed
+  /// write touched (a moved service touches its old and new category). Bulk
+  /// writers defer it ([RepairServiceWriteContext.deferCatalogPublicSync]).
+  Future<void> _syncCategories(
+      RepairServiceWriteContext context, Set<String?> ids) async {
+    final categoryIds = {
+      for (final id in ids)
+        if (id != null && id.trim().isNotEmpty) id
+    };
+    if (categoryIds.isEmpty) return;
+    context.onCatalogCategoriesTouched?.call(categoryIds);
+    if (context.deferCatalogPublicSync) return;
+    await CatalogPublicSync.safely(
+      () => _catalogPublic.syncCategories(categoryIds),
+      what: 'category_summary sync $categoryIds',
+    );
   }
 
   /// Transaction READ phase of the model-summary sync. For each model:

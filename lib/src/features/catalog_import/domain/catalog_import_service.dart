@@ -71,13 +71,46 @@ class CatalogImportService {
   final ServiceCategoryRepository serviceCategoryRepository;
   final RepairServiceRepository repairServiceRepository;
 
+  /// Refreshes `catalog_public/category_summary` for the given category ids
+  /// (CMS wires `CatalogPublicSync.syncCategories`). When set, bulk writes
+  /// below defer the per-write refresh and call this ONCE at the end with
+  /// every touched category — one query per category instead of one per
+  /// written service. Must not throw (a display cache).
+  final Future<void> Function(Set<String> categoryIds)? syncCatalogCategories;
+
   const CatalogImportService({
     required this.manufacturerRepository,
     required this.productFamilyRepository,
     required this.modelRepository,
     required this.serviceCategoryRepository,
     required this.repairServiceRepository,
+    this.syncCatalogCategories,
   });
+
+  RepairServiceWriteContext _bulkContext(
+    RepairServiceWriteContext base,
+    Set<String> touched,
+  ) =>
+      RepairServiceWriteContext(
+        source: base.source,
+        actorId: base.actorId,
+        actorRole: base.actorRole,
+        onModelOffersSynced: base.onModelOffersSynced,
+        deferCatalogPublicSync: syncCatalogCategories != null,
+        onCatalogCategoriesTouched: touched.addAll,
+      );
+
+  /// One summary refresh after a bulk write (also after a partial failure:
+  /// the writes that did commit must be reflected).
+  Future<void> _flushCatalogCategories(Set<String> touched) async {
+    final sync = syncCatalogCategories;
+    if (sync == null || touched.isEmpty) return;
+    try {
+      await sync(touched);
+    } catch (_) {
+      // Display cache only — never fail the import because of it.
+    }
+  }
 
   /// Reads every manufacturer/product family/model/service category —
   /// active AND archived, so nothing already live is missed. Dataset sizes
@@ -286,7 +319,10 @@ class CatalogImportService {
     required String actorId,
     UserRole? actorRole,
   }) async {
-    final ctx = RepairServiceWriteContext(source: CatalogEligibilitySource.importer, actorId: actorId, actorRole: actorRole);
+    final touched = <String>{};
+    final ctx = _bulkContext(
+        RepairServiceWriteContext(source: CatalogEligibilitySource.importer, actorId: actorId, actorRole: actorRole),
+        touched);
     var restored = 0;
     try {
       for (final before in backup) {
@@ -305,6 +341,8 @@ class CatalogImportService {
       return Right(restored);
     } on _FailureSignal catch (e) {
       return Left(e.failure);
+    } finally {
+      await _flushCatalogCategories(touched);
     }
   }
 
@@ -337,12 +375,16 @@ class CatalogImportService {
     // are also audited in the same transaction.
     // Latest model-summary size per model (catalog_model_offers sync).
     final bookableByModel = <String, int>{};
-    final writeContext = RepairServiceWriteContext(
-      source: CatalogEligibilitySource.importer,
-      actorId: createdBy,
-      actorRole: actorRole,
-      onModelOffersSynced: (r) =>
-          bookableByModel[r.modelId] = r.bookableServices,
+    final touched = <String>{};
+    final writeContext = _bulkContext(
+      RepairServiceWriteContext(
+        source: CatalogEligibilitySource.importer,
+        actorId: createdBy,
+        actorRole: actorRole,
+        onModelOffersSynced: (r) =>
+            bookableByModel[r.modelId] = r.bookableServices,
+      ),
+      touched,
     );
 
     try {
@@ -435,6 +477,8 @@ class CatalogImportService {
       ));
     } on _FailureSignal catch (e) {
       return Left(e.failure);
+    } finally {
+      await _flushCatalogCategories(touched);
     }
   }
 

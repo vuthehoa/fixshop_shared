@@ -4,6 +4,7 @@ import '../../../../core/constants/firestore_constants.dart';
 import '../../../../core/error/exceptions.dart';
 import '../../../../core/utils/paginated_result.dart';
 import '../../../catalog_common/domain/enums/catalog_status.dart';
+import '../../../catalog_public/data/catalog_public_sync.dart';
 import '../../domain/value_objects/product_family_filter.dart';
 import '../models/product_family_model.dart';
 import 'product_family_remote_datasource.dart';
@@ -12,8 +13,16 @@ class FirebaseProductFamilyRemoteDataSource
     implements ProductFamilyRemoteDataSource {
   final FirebaseFirestore _firestore;
 
-  FirebaseProductFamilyRemoteDataSource({required FirebaseFirestore firestore})
-      : _firestore = firestore;
+  /// `catalog_public/model_index` entry, refreshed AFTER each committed write
+  /// (never fails the write) — see catalog_public_sync.dart.
+  final CatalogPublicSync _catalogPublic;
+
+  FirebaseProductFamilyRemoteDataSource({
+    required FirebaseFirestore firestore,
+    CatalogPublicSync? catalogPublic,
+  })  : _firestore = firestore,
+        _catalogPublic =
+            catalogPublic ?? CatalogPublicSync(firestore: firestore);
 
   CollectionReference<Map<String, dynamic>> get _collection =>
       _firestore.collection(FirestoreConstants.productFamilies);
@@ -107,6 +116,7 @@ class FirebaseProductFamilyRemoteDataSource
     );
 
     await ref.set(created.toFirestore());
+    await _publish(created);
     return created;
   }
 
@@ -123,7 +133,9 @@ class FirebaseProductFamilyRemoteDataSource
         'Không tìm thấy bản ghi sau khi cập nhật: ${entity.id}',
       );
     }
-    return ProductFamilyModel.fromFirestore(doc);
+    final updated = ProductFamilyModel.fromFirestore(doc);
+    await _publish(updated);
+    return updated;
   }
 
   @override
@@ -133,6 +145,8 @@ class FirebaseProductFamilyRemoteDataSource
       'status': CatalogStatus.archived.name,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    await CatalogPublicSync.safely(() => _catalogPublic.removeFamily(id),
+        what: 'model_index removeFamily $id');
   }
 
   @override
@@ -141,6 +155,10 @@ class FirebaseProductFamilyRemoteDataSource
       'status': CatalogStatus.active.name,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    final restored = await _collection.doc(id).get();
+    if (restored.exists) {
+      await _publish(ProductFamilyModel.fromFirestore(restored));
+    }
   }
 
   /// Client-side uniqueness guard, executed immediately before the write.
@@ -183,4 +201,15 @@ class FirebaseProductFamilyRemoteDataSource
     }
     return ref;
   }
+
+  /// Upserts (active) or removes (archived) this record's `model_index` entry.
+  Future<void> _publish(ProductFamilyModel m) => CatalogPublicSync.safely(
+        () => _catalogPublic.upsertFamily(
+            id: m.id,
+            code: m.code,
+            name: m.name,
+            manufacturerId: m.manufacturerId,
+            status: m.status),
+        what: 'model_index ${m.id}',
+      );
 }
